@@ -1,0 +1,245 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  SUPER_ADMIN
+  ADMIN
+  CUSTOMER
+}
+
+enum AuctionStatus {
+  SCHEDULED
+  RUNNING
+  COMPLETED
+  CANCELLED
+}
+
+enum EmiStatus {
+  PAID
+  PENDING
+  OVERDUE
+  MISSED
+}
+
+enum ChitStatus {
+  ACTIVE
+  COMPLETED
+  CANCELLED
+}
+
+enum NotificationType {
+  INFO
+  WARNING
+  ERROR
+  SUCCESS
+}
+
+model User {
+  id            Int            @id @default(autoincrement())
+  email         String         @unique
+  password      String
+  role          Role
+  isActive      Boolean        @default(true)
+  lastLogin     DateTime?
+  refreshTokens RefreshToken[]
+  notifications Notification[]
+  admin         Admin?
+  customer      Customer?
+  auditLogs     AuditLog[]
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+
+  @@map("users")
+}
+
+model RefreshToken {
+  id        Int      @id @default(autoincrement())
+  token     String   @unique
+  userId    Int
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@map("refresh_tokens")
+}
+
+model Admin {
+  id          Int      @id @default(autoincrement())
+  name        String
+  phone       String?
+  designation String?
+  branch      String?
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId      Int      @unique
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@map("admins")
+}
+
+model Customer {
+  id            Int            @id @default(autoincrement())
+  name          String
+  phone         String         @unique
+  address       String?
+  aadharNumber  String?        @unique
+  panNumber     String?        @unique
+  user          User?          @relation(fields: [userId], references: [id], onDelete: SetNull)
+  userId        Int?           @unique
+  subscriptions Subscription[]
+  emiDetails    EmiDetail[]
+  bids          Bid[]
+  pushTokens    PushToken[]
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+
+  @@map("customers")
+}
+
+model PushToken {
+  id         Int      @id @default(autoincrement())
+  token      String   @unique
+  platform   String
+  customer   Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  customerId Int
+  createdAt  DateTime @default(now())
+
+  @@map("push_tokens")
+}
+
+model Chit {
+  id           Int            @id @default(autoincrement())
+  name         String
+  totalAmount  Float
+  duration     Int
+  installment  Float
+  description  String?
+  startDate    DateTime
+  endDate      DateTime
+  status       ChitStatus  @default(ACTIVE)
+  maxMembers   Int         @default(20)
+  subscriptions Subscription[]
+  auctions     Auction[]
+  emiDetails   EmiDetail[]
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+
+  @@map("chits")
+}
+
+model Subscription {
+  id         Int          @id @default(autoincrement())
+  customer   Customer     @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  customerId Int
+  chit       Chit         @relation(fields: [chitId], references: [id], onDelete: Cascade)
+  chitId     Int
+  startDate  DateTime
+  status     String       @default("ACTIVE")
+  joinedAt   DateTime     @default(now())
+  createdAt  DateTime     @default(now())
+  updatedAt  DateTime     @updatedAt
+
+  @@unique([customerId, chitId])
+  @@map("subscriptions")
+}
+
+model EmiDetail {
+  id            Int      @id @default(autoincrement())
+  customer      Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  customerId    Int
+  chit          Chit     @relation(fields: [chitId], references: [id], onDelete: Cascade)
+  chitId        Int
+  amount        Float
+  dueDate       DateTime
+  paidDate      DateTime?
+  status        EmiStatus @default(PENDING)
+  penalty       Float     @default(0)
+  transactionId String?   @unique
+  notes         String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@index([dueDate])
+  @@index([status])
+  @@map("emi_details")
+}
+
+model Auction {
+  id          Int           @id @default(autoincrement())
+  chit        Chit          @relation(fields: [chitId], references: [id], onDelete: Cascade)
+  chitId      Int
+  auctionDate DateTime
+  startTime   DateTime
+  endTime     DateTime?
+  status      AuctionStatus @default(SCHEDULED)
+  minBid      Float?
+  maxBid      Float?
+  winningBid  Float?
+  winnerId    Int?
+  bids        Bid[]
+  description String?
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  @@index([auctionDate])
+  @@index([status])
+  @@map("auctions")
+}
+
+model Bid {
+  id         Int      @id @default(autoincrement())
+  auction    Auction  @relation(fields: [auctionId], references: [id], onDelete: Cascade)
+  auctionId  Int
+  customer   Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  customerId Int
+  amount     Float
+  timestamp  DateTime @default(now())
+  isWinning  Boolean  @default(false)
+  createdAt  DateTime @default(now())
+
+  @@unique([auctionId, customerId, amount])
+  @@index([auctionId])
+  @@index([timestamp])
+  @@map("bids")
+}
+
+model Notification {
+  id        Int              @id @default(autoincrement())
+  user      User?            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId    Int?
+  title     String
+  message   String
+  type      NotificationType @default(INFO)
+  isRead    Boolean          @default(false)
+  metadata  Json?
+  createdAt DateTime         @default(now())
+
+  @@index([userId])
+  @@index([isRead])
+  @@map("notifications")
+}
+
+model AuditLog {
+  id          Int      @id @default(autoincrement())
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId      Int
+  action      String
+  entity      String
+  entityId    Int?
+  oldValues   Json?
+  newValues   Json?
+  ipAddress   String?
+  userAgent   String?
+  createdAt   DateTime @default(now())
+
+  @@index([userId])
+  @@index([action])
+  @@index([entity])
+  @@map("audit_logs")
+}
